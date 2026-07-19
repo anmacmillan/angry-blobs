@@ -1694,7 +1694,17 @@ function fitCanvas() {
 }
 
 window.addEventListener('resize', fitCanvas);
+// iPadOS can report stale dimensions at the instant of rotation — re-fit after it settles.
+window.addEventListener('orientationchange', () => {
+  fitCanvas();
+  setTimeout(fitCanvas, 300);
+});
+window.visualViewport?.addEventListener('resize', fitCanvas);
 fitCanvas();
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) audio.unlock();
+});
 
 document.getElementById('host-btn').addEventListener('click', startHost);
 document.getElementById('team-btn').addEventListener('click', startTeamHost);
@@ -1849,11 +1859,23 @@ function cpuMaybeAct(g) {
   }
 }
 
+// Fixed-timestep accumulator: physics always advances at 60 steps/s regardless of
+// display refresh (120Hz iPad Pro, 30fps Low Power Mode) so game speed never changes.
+const STEP_MS = 1000 / 60;
+let prevFrameT = 0;
+let stepAccum = 0;
+
 function loop(now) {
   if (!game) return;
+  if (!prevFrameT) prevFrameT = now;
+  stepAccum += Math.min(100, now - prevFrameT);
+  prevFrameT = now;
+  while (stepAccum >= STEP_MS) {
+    game.step();
+    cpuMaybeAct(game);
+    stepAccum -= STEP_MS;
+  }
   game.lastT = now;
-  game.step();
-  cpuMaybeAct(game);
   game.draw();
   updateHUD();
   requestAnimationFrame(loop);
