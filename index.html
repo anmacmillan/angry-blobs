@@ -155,6 +155,56 @@
       font-size: 0.78rem; opacity: 0.72; z-index: 10;
       text-shadow: 0 1px 0 rgba(52, 32, 0, 0.35);
     }
+    #dressup {
+      justify-content: flex-start;
+      overflow-y: auto;
+      touch-action: pan-y;
+      gap: 12px;
+    }
+    #dressup h1 { font-size: clamp(1.5rem, 4.5vw, 2.4rem); }
+    .dress-row { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+    .dress-col {
+      background: var(--panel);
+      border: 2px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 14px 16px 18px;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      width: min(46vw, 380px); min-width: 300px;
+    }
+    .dress-col.p1 { border-color: var(--p1); }
+    .dress-col.p2 { border-color: var(--p2); }
+    .dress-name { font-weight: 800; letter-spacing: 0.14em; font-size: 1.05rem; }
+    .dress-preview {
+      width: 140px; height: 140px;
+      background: radial-gradient(circle, rgba(255,255,255,0.22), rgba(255,255,255,0.06));
+      border-radius: 50%;
+    }
+    .dress-caption { font-size: 0.72rem; letter-spacing: 0.2em; opacity: 0.85; margin-top: 4px; }
+    .chip-row, .swatch-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    button.chip {
+      min-width: 0; min-height: 44px;
+      padding: 6px 12px;
+      font-size: 0.92rem;
+      border-radius: 12px;
+    }
+    button.swatch {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+      padding: 0; border-radius: 50%;
+    }
+    button.chip.sel, button.swatch.sel {
+      border-color: #ffe46b;
+      box-shadow: 0 0 0 3px rgba(255, 228, 107, 0.65);
+    }
+    button.world-card {
+      width: min(42vw, 240px); min-height: 130px;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      gap: 6px; padding: 12px;
+      font-weight: 800; letter-spacing: 0.14em;
+      text-shadow: 0 2px 3px rgba(0, 0, 0, 0.45);
+      border-width: 3px;
+    }
+    .world-card .world-emoji { font-size: 2.4rem; text-shadow: none; }
+    .world-card .world-sub { font-size: 0.7rem; letter-spacing: 0.16em; opacity: 0.9; }
   </style>
 </head>
 <body>
@@ -191,7 +241,28 @@
       <button id="team-btn">TEAM UP vs CHAOS ROBOT PIG</button>
       <button id="cpu-btn">SOLO vs CHAOS ROBOT PIG</button>
     </div>
+    <div class="row">
+      <button id="dress-btn">🎀 DRESS UP YOUR BLOBS</button>
+    </div>
     <p id="lobby-status" class="hint"></p>
+  </div>
+
+  <div id="dressup" class="overlay hidden">
+    <h1>Dress your blobs</h1>
+    <div class="dress-row" id="dress-row"></div>
+    <button id="dressup-done" class="cyan">DONE</button>
+  </div>
+
+  <div id="solo-pick" class="overlay hidden">
+    <h1>Who's playing?</h1>
+    <div class="row" id="solo-pick-row"></div>
+    <button id="solo-back">Back</button>
+  </div>
+
+  <div id="world-pick" class="overlay hidden">
+    <h1>Choose your battleground</h1>
+    <div class="dress-row" id="world-row"></div>
+    <button id="world-back">Back</button>
   </div>
 
   <div id="host-wait" class="overlay hidden">

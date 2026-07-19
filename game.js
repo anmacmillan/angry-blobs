@@ -196,17 +196,19 @@ function writeAngryBlobsProfile(playerType, patch) {
   return next;
 }
 
+const EYE_COLORS = {
+  gothic: '#ff7fd1',
+  princess: '#7ae2ff',
+  galaxy: '#d7a6ff',
+  mermaid: '#7cffdd',
+  wizard: '#ffd36b',
+  standard: '#fff7eb',
+};
+
 function blobAvatarFromMinecraft(playerType) {
   const fallback = AVATAR_PRESETS[playerType];
   const settings = readMinecraftAvatar(playerType);
-  const eyeColors = {
-    gothic: '#ff7fd1',
-    princess: '#7ae2ff',
-    galaxy: '#d7a6ff',
-    mermaid: '#7cffdd',
-    wizard: '#ffd36b',
-    standard: '#fff7eb',
-  };
+  const eyeColors = EYE_COLORS;
 
   let crest = 'tuft';
   if (settings.accessory === 'crown') crest = 'crown';
@@ -232,6 +234,80 @@ function blobAvatarFromMinecraft(playerType) {
     accent,
     settings,
   };
+}
+
+// --- Blob dress-up looks -----------------------------------------------------
+const BLOB_LOOK_PRESETS = {
+  goth:     { label: '🖤 GOTH',     body: '#18161d', accent: '#b788ff', eyes: 'gothic',   crest: 'spikes' },
+  princess: { label: '👑 PRINCESS', body: '#c99bf7', accent: '#ffd700', eyes: 'princess', crest: 'crown' },
+  kpop:     { label: '🎤 K-POP',    body: '#ff2d78', accent: '#4db8ff', eyes: 'galaxy',   crest: 'mic' },
+  cute:     { label: '🎀 CUTE',     body: '#ff9ec7', accent: '#fff4fb', eyes: 'standard', crest: 'bow' },
+  mermaid:  { label: '🧜 MERMAID',  body: '#2d9b92', accent: '#7cffdd', eyes: 'mermaid',  crest: 'wings' },
+  wizard:   { label: '🧙 WIZARD',   body: '#4b3a8f', accent: '#ffd36b', eyes: 'wizard',   crest: 'hat' },
+};
+const BLOB_BODY_COLORS = ['#18161d', '#ff69b9', '#ff2d78', '#c99bf7', '#4db8ff', '#2d9b92', '#ff6c61', '#4b3a8f'];
+const BLOB_ACCENT_COLORS = ['#b788ff', '#ffd700', '#ff80b3', '#4db8ff', '#7cffdd', '#ffd36b', '#f2f2f2', '#8aff6b'];
+const BLOB_CREST_OPTIONS = [
+  { key: 'tuft', label: '🌱' },
+  { key: 'spikes', label: '⚡' },
+  { key: 'bow', label: '🎀' },
+  { key: 'crown', label: '👑' },
+  { key: 'hat', label: '🧙' },
+  { key: 'braids', label: '💇' },
+  { key: 'wings', label: '🦋' },
+  { key: 'mic', label: '🎤' },
+];
+
+function blobLookKey(playerType) {
+  return `angry_blobs_look_${playerType}`;
+}
+
+function readBlobLook(playerType) {
+  const saved = safeJsonParse(window.localStorage?.getItem?.(blobLookKey(playerType)));
+  return saved && typeof saved === 'object' ? saved : null;
+}
+
+function writeBlobLook(playerType, look) {
+  try {
+    window.localStorage?.setItem?.(blobLookKey(playerType), JSON.stringify(look));
+  } catch {}
+  invalidateLookCache(playerType);
+}
+
+// Looks received from the other iPad take priority for the player it owns.
+const remoteLookOverride = {};
+const lookCache = {};
+
+function invalidateLookCache(playerType) {
+  delete lookCache[playerType];
+}
+
+function resolveBlobAvatar(playerType) {
+  if (lookCache[playerType]) return lookCache[playerType];
+  let avatar;
+  if (remoteLookOverride[playerType]) {
+    avatar = remoteLookOverride[playerType];
+  } else {
+    const base = blobAvatarFromMinecraft(playerType);
+    const look = readBlobLook(playerType);
+    if (!look) {
+      avatar = base;
+    } else {
+      const body = look.body || base.body;
+      avatar = {
+        ...base,
+        body,
+        outline: darkenHex(body, 0.5),
+        cheek: mixHex(body, '#ffffff', 0.55),
+        iris: EYE_COLORS[look.eyes] || base.iris,
+        trail: hexToRgbString(body),
+        crest: look.crest || base.crest,
+        accent: look.accent || base.accent,
+      };
+    }
+  }
+  lookCache[playerType] = avatar;
+  return avatar;
 }
 
 const M = typeof Matter !== 'undefined' ? Matter : null;
@@ -358,6 +434,8 @@ class Game {
     this.ctx = canvas.getContext('2d');
     this.side = side;
     this.mode = options.mode || 'versus';
+    this.soloAs = options.soloAs === 'margot' ? 'margot' : 'manon';
+    this.startWorld = options.startWorld || 0;
     this.baseSeed = seed;
     this.seed = seed;
     this.rng = mulberry32(seed);
@@ -413,7 +491,7 @@ class Game {
     this.pendingHits = new Map();
     this.shake = 0;
     this.freezeWorld = true;
-    this.theme = WORLD_THEMES[(this.round - 1) % WORLD_THEMES.length];
+    this.theme = WORLD_THEMES[(this.startWorld + this.round - 1) % WORLD_THEMES.length];
     this.clouds = [];
     this.hills = [];
     this.stars = [];
@@ -580,23 +658,23 @@ class Game {
   }
 
   avatarPreset(key) {
-    if (key === 'manon' || key === 'margot') return blobAvatarFromMinecraft(key);
+    if (key === 'manon' || key === 'margot') return resolveBlobAvatar(key);
     return AVATAR_PRESETS[key] || AVATAR_PRESETS.pinkBlob;
   }
 
   controllerAvatarKey(controllerId) {
-    if (this.isSolo()) return controllerId === 1 ? 'chaosPig' : 'pinkBlob';
+    if (this.isSolo()) return controllerId === 1 ? 'chaosPig' : this.soloAs;
     return controllerId === 0 ? 'manon' : 'margot';
   }
 
   playerName(side) {
     if (this.isCoop()) return side === 0 ? 'MANON + MARGOT' : 'CHAOS ROBOT PIG';
-    if (this.isSolo()) return side === 0 ? 'PINK BLOB' : 'CHAOS ROBOT PIG';
+    if (this.isSolo()) return side === 0 ? this.avatarPreset(this.soloAs).name : 'CHAOS ROBOT PIG';
     return this.avatarPreset(this.controllerAvatarKey(side)).name;
   }
 
   localProfileKey() {
-    if (this.isSolo()) return 'manon';
+    if (this.isSolo()) return this.soloAs;
     return this.side === 0 ? 'manon' : 'margot';
   }
 
@@ -621,7 +699,7 @@ class Game {
   avatarKeyForShot(side, shooterId = side) {
     if ((this.isSolo() || this.isCoop()) && side === 1) return 'chaosPig';
     if (this.isCoop()) return this.controllerAvatarKey(shooterId);
-    if (this.isSolo()) return 'pinkBlob';
+    if (this.isSolo()) return this.soloAs;
     return this.controllerAvatarKey(side);
   }
 
@@ -1519,121 +1597,11 @@ class Game {
   drawBirdAt(wx, wy, avatarKey, rot = 0) {
     const ctx = this.ctx;
     const r = this.s(21);
-    const avatar = this.avatarPreset(avatarKey);
+    const avatar = typeof avatarKey === 'object' && avatarKey ? avatarKey : this.avatarPreset(avatarKey);
     ctx.save();
     ctx.translate(this.w2cx(wx), this.w2cy(wy));
     ctx.rotate(rot);
-
-    ctx.fillStyle = avatar.body;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = avatar.outline;
-    ctx.lineWidth = this.s(2);
-    ctx.stroke();
-
-    ctx.fillStyle = avatar.cheek;
-    ctx.beginPath();
-    ctx.arc(-r * 0.22, r * 0.12, r * 0.22, 0, Math.PI * 2);
-    ctx.arc(r * 0.18, r * 0.2, r * 0.16, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = 'white';
-    ctx.beginPath();
-    ctx.arc(-r * 0.12, -r * 0.12, r * 0.26, 0, Math.PI * 2);
-    ctx.arc(r * 0.22, -r * 0.15, r * 0.23, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = avatar.iris;
-    ctx.beginPath();
-    ctx.arc(-r * 0.1, -r * 0.1, r * 0.11, 0, Math.PI * 2);
-    ctx.arc(r * 0.22, -r * 0.14, r * 0.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#101010';
-    ctx.beginPath();
-    ctx.arc(-r * 0.08, -r * 0.1, r * 0.05, 0, Math.PI * 2);
-    ctx.arc(r * 0.24, -r * 0.14, r * 0.05, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = avatar.outline;
-    ctx.lineWidth = this.s(2.8);
-    if (avatar.crest === 'spikes') {
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.46, -r * 0.36);
-      ctx.lineTo(-r * 0.24, -r * 0.86);
-      ctx.lineTo(0, -r * 0.44);
-      ctx.lineTo(r * 0.2, -r * 0.92);
-      ctx.lineTo(r * 0.42, -r * 0.38);
-      ctx.stroke();
-    } else if (avatar.crest === 'bow') {
-      ctx.fillStyle = avatar.accent;
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.22, -r * 0.62, r * 0.18, r * 0.12, -0.35, 0, Math.PI * 2);
-      ctx.ellipse(r * 0.02, -r * 0.62, r * 0.18, r * 0.12, 0.35, 0, Math.PI * 2);
-      ctx.arc(-r * 0.1, -r * 0.62, r * 0.07, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (avatar.crest === 'crown') {
-      ctx.fillStyle = '#ffd700';
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.38, -r * 0.42);
-      ctx.lineTo(-r * 0.25, -r * 0.78);
-      ctx.lineTo(-r * 0.05, -r * 0.46);
-      ctx.lineTo(r * 0.12, -r * 0.84);
-      ctx.lineTo(r * 0.28, -r * 0.46);
-      ctx.lineTo(r * 0.42, -r * 0.42);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#9f7400';
-      ctx.stroke();
-    } else if (avatar.crest === 'hat') {
-      ctx.fillStyle = avatar.accent;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.34, -r * 0.45);
-      ctx.lineTo(0, -r * 1.02);
-      ctx.lineTo(r * 0.24, -r * 0.42);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(-r * 0.44, -r * 0.42, r * 0.8, r * 0.08);
-    } else if (avatar.crest === 'braids') {
-      ctx.strokeStyle = avatar.accent;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.5, -r * 0.1);
-      ctx.lineTo(-r * 0.62, r * 0.35);
-      ctx.moveTo(r * 0.46, -r * 0.06);
-      ctx.lineTo(r * 0.6, r * 0.32);
-      ctx.stroke();
-    } else if (avatar.crest === 'wings') {
-      ctx.strokeStyle = avatar.accent;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.5, -r * 0.16);
-      ctx.lineTo(-r * 0.9, -r * 0.44);
-      ctx.lineTo(-r * 0.62, -r * 0.04);
-      ctx.moveTo(r * 0.48, -r * 0.16);
-      ctx.lineTo(r * 0.9, -r * 0.44);
-      ctx.lineTo(r * 0.62, -r * 0.04);
-      ctx.stroke();
-    } else if (avatar.crest === 'pigBot') {
-      ctx.fillStyle = '#d9ecf2';
-      ctx.fillRect(-r * 0.38, -r * 0.75, r * 0.76, r * 0.18);
-      ctx.fillStyle = '#68f2ff';
-      ctx.fillRect(-r * 0.06, -r * 0.98, r * 0.12, r * 0.23);
-    } else {
-      ctx.strokeStyle = avatar.accent;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.12, -r * 0.52);
-      ctx.lineTo(r * 0.05, -r * 0.9);
-      ctx.lineTo(r * 0.28, -r * 0.58);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = avatar.beak;
-    ctx.beginPath();
-    ctx.moveTo(r * 0.62, -r * 0.06);
-    ctx.lineTo(r * 1.28, 0);
-    ctx.lineTo(r * 0.62, r * 0.18);
-    ctx.closePath();
-    ctx.fill();
+    paintBlob(ctx, r, avatar);
     ctx.restore();
   }
 
@@ -1668,6 +1636,138 @@ class Game {
   s(v) {
     return v * (this.canvas.width / WORLD_W);
   }
+}
+
+// Draws a blob of radius r centred on the current origin. Shared by the game
+// renderer and the dress-up preview canvases.
+function paintBlob(ctx, r, avatar) {
+  const u = r / 21;
+
+  ctx.fillStyle = avatar.body;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = avatar.outline;
+  ctx.lineWidth = 2 * u;
+  ctx.stroke();
+
+  ctx.fillStyle = avatar.cheek;
+  ctx.beginPath();
+  ctx.arc(-r * 0.22, r * 0.12, r * 0.22, 0, Math.PI * 2);
+  ctx.arc(r * 0.18, r * 0.2, r * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'white';
+  ctx.beginPath();
+  ctx.arc(-r * 0.12, -r * 0.12, r * 0.26, 0, Math.PI * 2);
+  ctx.arc(r * 0.22, -r * 0.15, r * 0.23, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = avatar.iris;
+  ctx.beginPath();
+  ctx.arc(-r * 0.1, -r * 0.1, r * 0.11, 0, Math.PI * 2);
+  ctx.arc(r * 0.22, -r * 0.14, r * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#101010';
+  ctx.beginPath();
+  ctx.arc(-r * 0.08, -r * 0.1, r * 0.05, 0, Math.PI * 2);
+  ctx.arc(r * 0.24, -r * 0.14, r * 0.05, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = avatar.outline;
+  ctx.lineWidth = 2.8 * u;
+  if (avatar.crest === 'spikes') {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.46, -r * 0.36);
+    ctx.lineTo(-r * 0.24, -r * 0.86);
+    ctx.lineTo(0, -r * 0.44);
+    ctx.lineTo(r * 0.2, -r * 0.92);
+    ctx.lineTo(r * 0.42, -r * 0.38);
+    ctx.stroke();
+  } else if (avatar.crest === 'bow') {
+    ctx.fillStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.22, -r * 0.62, r * 0.18, r * 0.12, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.02, -r * 0.62, r * 0.18, r * 0.12, 0.35, 0, Math.PI * 2);
+    ctx.arc(-r * 0.1, -r * 0.62, r * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (avatar.crest === 'crown') {
+    ctx.fillStyle = '#ffd700';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.38, -r * 0.42);
+    ctx.lineTo(-r * 0.25, -r * 0.78);
+    ctx.lineTo(-r * 0.05, -r * 0.46);
+    ctx.lineTo(r * 0.12, -r * 0.84);
+    ctx.lineTo(r * 0.28, -r * 0.46);
+    ctx.lineTo(r * 0.42, -r * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#9f7400';
+    ctx.stroke();
+  } else if (avatar.crest === 'hat') {
+    ctx.fillStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.34, -r * 0.45);
+    ctx.lineTo(0, -r * 1.02);
+    ctx.lineTo(r * 0.24, -r * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(-r * 0.44, -r * 0.42, r * 0.8, r * 0.08);
+  } else if (avatar.crest === 'braids') {
+    ctx.strokeStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.5, -r * 0.1);
+    ctx.lineTo(-r * 0.62, r * 0.35);
+    ctx.moveTo(r * 0.46, -r * 0.06);
+    ctx.lineTo(r * 0.6, r * 0.32);
+    ctx.stroke();
+  } else if (avatar.crest === 'wings') {
+    ctx.strokeStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.5, -r * 0.16);
+    ctx.lineTo(-r * 0.9, -r * 0.44);
+    ctx.lineTo(-r * 0.62, -r * 0.04);
+    ctx.moveTo(r * 0.48, -r * 0.16);
+    ctx.lineTo(r * 0.9, -r * 0.44);
+    ctx.lineTo(r * 0.62, -r * 0.04);
+    ctx.stroke();
+  } else if (avatar.crest === 'mic') {
+    // K-pop headset: band over the top, mic arm curving to the cheek
+    ctx.strokeStyle = avatar.accent;
+    ctx.lineWidth = 2.6 * u;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.1, r * 0.94, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.86, -r * 0.34);
+    ctx.quadraticCurveTo(-r * 0.95, r * 0.15, -r * 0.45, r * 0.42);
+    ctx.stroke();
+    ctx.fillStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.arc(-r * 0.42, r * 0.44, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (avatar.crest === 'pigBot') {
+    ctx.fillStyle = '#d9ecf2';
+    ctx.fillRect(-r * 0.38, -r * 0.75, r * 0.76, r * 0.18);
+    ctx.fillStyle = '#68f2ff';
+    ctx.fillRect(-r * 0.06, -r * 0.98, r * 0.12, r * 0.23);
+  } else {
+    ctx.strokeStyle = avatar.accent;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.12, -r * 0.52);
+    ctx.lineTo(r * 0.05, -r * 0.9);
+    ctx.lineTo(r * 0.28, -r * 0.58);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = avatar.beak;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.62, -r * 0.06);
+  ctx.lineTo(r * 1.28, 0);
+  ctx.lineTo(r * 0.62, r * 0.18);
+  ctx.closePath();
+  ctx.fill();
 }
 
 const canvas = document.getElementById('game');
@@ -1706,16 +1806,27 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) audio.unlock();
 });
 
-document.getElementById('host-btn').addEventListener('click', startHost);
-document.getElementById('team-btn').addEventListener('click', startTeamHost);
+const dressupEl = document.getElementById('dressup');
+const soloPick = document.getElementById('solo-pick');
+const worldPick = document.getElementById('world-pick');
+
+let chosenWorld = 0;
+let pendingWorldAction = null;
+
+document.getElementById('host-btn').addEventListener('click', () => pickWorldThen(() => { hostMode = 'versus'; startHostedGame(); }));
+document.getElementById('team-btn').addEventListener('click', () => pickWorldThen(() => { hostMode = 'coop'; startHostedGame(); }));
 document.getElementById('join-btn').addEventListener('click', () => show(joinForm));
-document.getElementById('cpu-btn').addEventListener('click', startVsCpu);
+document.getElementById('cpu-btn').addEventListener('click', () => show(soloPick));
+document.getElementById('dress-btn').addEventListener('click', () => { buildDressup(); show(dressupEl); });
+document.getElementById('dressup-done').addEventListener('click', () => show(lobby));
+document.getElementById('solo-back').addEventListener('click', () => show(lobby));
+document.getElementById('world-back').addEventListener('click', () => { pendingWorldAction = null; show(lobby); });
 document.getElementById('host-back').addEventListener('click', () => { teardownPeer(); show(lobby); });
 document.getElementById('join-back').addEventListener('click', () => show(lobby));
 document.getElementById('join-go').addEventListener('click', startJoin);
 
 function show(el) {
-  for (const overlay of [lobby, hostWait, joinForm]) overlay.classList.add('hidden');
+  for (const overlay of [lobby, hostWait, joinForm, dressupEl, soloPick, worldPick]) overlay.classList.add('hidden');
   if (el) el.classList.remove('hidden');
 }
 
@@ -1726,14 +1837,154 @@ function teardownPeer() {
   conn = null;
 }
 
-function startHost() {
-  hostMode = 'versus';
-  startHostedGame();
+// --- World map picker --------------------------------------------------------
+const WORLD_CARD_META = [
+  { emoji: '🌼', sub: 'sunny hills' },
+  { emoji: '🌵', sub: 'dusty dunes' },
+  { emoji: '🌊', sub: 'salty shores' },
+  { emoji: '🏔️', sub: 'starry peaks' },
+];
+
+function pickWorldThen(action) {
+  pendingWorldAction = action;
+  show(worldPick);
 }
 
-function startTeamHost() {
-  hostMode = 'coop';
-  startHostedGame();
+(function buildWorldPick() {
+  const row = document.getElementById('world-row');
+  WORLD_THEMES.forEach((theme, i) => {
+    const meta = WORLD_CARD_META[i] || { emoji: '🌍', sub: '' };
+    const card = document.createElement('button');
+    card.className = 'world-card';
+    card.style.background = `linear-gradient(180deg, ${theme.sky[0]} 0%, ${theme.sky[2]} 62%, ${theme.ground} 100%)`;
+    card.innerHTML = `<span class="world-emoji">${meta.emoji}</span><span>${theme.name}</span><span class="world-sub">${meta.sub}</span>`;
+    card.addEventListener('click', () => {
+      chosenWorld = i;
+      const act = pendingWorldAction;
+      pendingWorldAction = null;
+      if (act) act();
+    });
+    row.appendChild(card);
+  });
+})();
+
+(function buildSoloPick() {
+  const row = document.getElementById('solo-pick-row');
+  for (const who of ['manon', 'margot']) {
+    const btn = document.createElement('button');
+    if (who === 'margot') btn.className = 'cyan';
+    btn.textContent = who.toUpperCase();
+    btn.addEventListener('click', () => pickWorldThen(() => startVsCpu(who)));
+    row.appendChild(btn);
+  }
+})();
+
+// --- Dress-up screen ---------------------------------------------------------
+const dressLooks = {};
+
+function currentLook(player) {
+  const saved = readBlobLook(player);
+  if (saved) return { ...saved };
+  const base = blobAvatarFromMinecraft(player);
+  const eyes = Object.keys(EYE_COLORS).find((k) => EYE_COLORS[k] === base.iris) || 'standard';
+  return { preset: null, body: base.body, accent: base.accent, eyes, crest: base.crest };
+}
+
+function applyLookChange(player, patch, presetKey = null) {
+  dressLooks[player] = { ...dressLooks[player], ...patch, preset: presetKey };
+  writeBlobLook(player, dressLooks[player]);
+}
+
+function buildDressup() {
+  const row = document.getElementById('dress-row');
+  row.innerHTML = '';
+  for (const player of ['manon', 'margot']) {
+    dressLooks[player] = currentLook(player);
+    const col = document.createElement('div');
+    col.className = `dress-col ${player === 'manon' ? 'p1' : 'p2'}`;
+    col.innerHTML = `
+      <div class="dress-name">${player.toUpperCase()}</div>
+      <canvas class="dress-preview" width="140" height="140"></canvas>
+      <div class="dress-caption">STYLE</div>
+      <div class="chip-row" data-role="presets"></div>
+      <div class="dress-caption">HEADGEAR</div>
+      <div class="chip-row" data-role="crests"></div>
+      <div class="dress-caption">BLOB COLOUR</div>
+      <div class="swatch-row" data-role="body"></div>
+      <div class="dress-caption">HAIR &amp; SPARKLE</div>
+      <div class="swatch-row" data-role="accent"></div>
+      <div class="dress-caption">EYES</div>
+      <div class="swatch-row" data-role="eyes"></div>
+    `;
+    row.appendChild(col);
+    renderDressCol(col, player);
+  }
+}
+
+function makeSwatchRow(rowEl, colors, selected, onPick) {
+  rowEl.innerHTML = '';
+  for (const color of colors) {
+    const sw = document.createElement('button');
+    sw.className = 'swatch' + (selected === color ? ' sel' : '');
+    sw.style.background = color;
+    sw.addEventListener('click', () => onPick(color));
+    rowEl.appendChild(sw);
+  }
+}
+
+function renderDressCol(col, player) {
+  const look = dressLooks[player];
+  const rerender = () => renderDressCol(col, player);
+
+  const presetRow = col.querySelector('[data-role="presets"]');
+  presetRow.innerHTML = '';
+  for (const [key, preset] of Object.entries(BLOB_LOOK_PRESETS)) {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (look.preset === key ? ' sel' : '');
+    chip.textContent = preset.label;
+    chip.addEventListener('click', () => {
+      applyLookChange(player, { body: preset.body, accent: preset.accent, eyes: preset.eyes, crest: preset.crest }, key);
+      rerender();
+    });
+    presetRow.appendChild(chip);
+  }
+
+  const crestRow = col.querySelector('[data-role="crests"]');
+  crestRow.innerHTML = '';
+  for (const opt of BLOB_CREST_OPTIONS) {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (look.crest === opt.key ? ' sel' : '');
+    chip.textContent = opt.label;
+    chip.addEventListener('click', () => { applyLookChange(player, { crest: opt.key }); rerender(); });
+    crestRow.appendChild(chip);
+  }
+
+  makeSwatchRow(col.querySelector('[data-role="body"]'), BLOB_BODY_COLORS, look.body, (color) => {
+    applyLookChange(player, { body: color });
+    rerender();
+  });
+  makeSwatchRow(col.querySelector('[data-role="accent"]'), BLOB_ACCENT_COLORS, look.accent, (color) => {
+    applyLookChange(player, { accent: color });
+    rerender();
+  });
+
+  const eyesRow = col.querySelector('[data-role="eyes"]');
+  eyesRow.innerHTML = '';
+  for (const key of Object.keys(EYE_COLORS)) {
+    const sw = document.createElement('button');
+    sw.className = 'swatch' + (look.eyes === key ? ' sel' : '');
+    sw.style.background = `radial-gradient(circle, ${EYE_COLORS[key]} 45%, #ffffff 48%)`;
+    sw.addEventListener('click', () => { applyLookChange(player, { eyes: key }); rerender(); });
+    eyesRow.appendChild(sw);
+  }
+
+  const cv = col.querySelector('.dress-preview');
+  const pctx = cv.getContext('2d');
+  pctx.clearRect(0, 0, cv.width, cv.height);
+  pctx.save();
+  pctx.translate(62, 76);
+  paintBlob(pctx, 42, resolveBlobAvatar(player));
+  pctx.restore();
 }
 
 function startHostedGame() {
@@ -1758,8 +2009,9 @@ function startHostedGame() {
     wireConn();
     c.on('open', () => {
       const seed = (Math.random() * 0x7fffffff) | 0;
-      conn.send({ type: 'init', seed, mode: hostMode });
-      startGame(0, seed, hostMode);
+      conn.send({ type: 'init', seed, mode: hostMode, world: chosenWorld });
+      conn.send({ type: 'look', key: 'manon', avatar: resolveBlobAvatar('manon') });
+      startGame(0, seed, hostMode, chosenWorld);
     });
   });
 }
@@ -1792,14 +2044,20 @@ function wireConn() {
 
 function onMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'look' && (msg.key === 'manon' || msg.key === 'margot') && msg.avatar?.body) {
+    remoteLookOverride[msg.key] = msg.avatar;
+    invalidateLookCache(msg.key);
+    return;
+  }
   if (msg.type === 'init' && !game) {
-    startGame(1, msg.seed, msg.mode || 'versus');
+    startGame(1, msg.seed, msg.mode || 'versus', msg.world || 0);
+    conn?.send({ type: 'look', key: 'margot', avatar: resolveBlobAvatar('margot') });
   } else if (game) {
     game.receive(msg);
   }
 }
 
-function startGame(side, seed, mode = 'versus') {
+function startGame(side, seed, mode = 'versus', world = 0) {
   show(null);
   hud.classList.remove('hidden');
   if (mode === 'coop') {
@@ -1809,23 +2067,23 @@ function startGame(side, seed, mode = 'versus') {
     document.querySelector('#hp-p1 .name').textContent = 'MANON';
     document.querySelector('#hp-p2 .name').textContent = 'MARGOT';
   }
-  game = new Game(canvas, side, seed, (payload) => conn?.send(payload), { mode });
+  game = new Game(canvas, side, seed, (payload) => conn?.send(payload), { mode, startWorld: world });
   if (mode === 'coop') {
     game.cpu = { active: true, planned: null, host: side === 0 };
   }
-  game.setToast(`ROUND 1 • ${game.activeTurnLabel()}`, 1600);
+  game.setToast(`${game.theme.name} • ${game.activeTurnLabel()}`, 1600);
   requestAnimationFrame(loop);
 }
 
-function startVsCpu() {
+function startVsCpu(who = 'manon') {
   show(null);
   hud.classList.remove('hidden');
-  document.querySelector('#hp-p1 .name').textContent = 'PINK BLOB';
+  document.querySelector('#hp-p1 .name').textContent = who.toUpperCase();
   document.querySelector('#hp-p2 .name').textContent = 'CHAOS ROBOT PIG';
   const seed = (Math.random() * 0x7fffffff) | 0;
-  game = new Game(canvas, 0, seed, () => {}, { mode: 'solo' });
+  game = new Game(canvas, 0, seed, () => {}, { mode: 'solo', soloAs: who, startWorld: chosenWorld });
   game.cpu = { active: true, planned: null, host: true };
-  game.setToast('YOUR TURN', 1400);
+  game.setToast(`${game.theme.name} • YOUR TURN`, 1600);
   requestAnimationFrame(loop);
 }
 
